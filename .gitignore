@@ -1,0 +1,16 @@
+# Competition data (download from Kaggle into data/)
+data/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Notebooks & local artifacts
+.ipynb_checkpoints/
+outputs/checkpoints/
+outputs/models/
+*.gguf
+*.safetensors
+.DS_Store
