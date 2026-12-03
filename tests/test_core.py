@@ -107,6 +107,16 @@ def test_sandbox() -> None:
     r5 = execute_model_response(resp)
     assert r5.ok and r5.answer == "16", r5
 
+    # 5b. REPL-style bare final expression without print()
+    r5b = execute_python("Decimal('5.7') + Decimal('9.5')")
+    assert r5b.ok and r5b.answer == "15.2", r5b
+
+    # 5c. Decimal passed to isqrt / gcd / lcm
+    r5c = execute_python("S = Decimal('144')\nprint(isqrt(S))")
+    assert r5c.ok and r5c.answer == "12", r5c
+    r5d = execute_python("print(gcd(Decimal('128'), Decimal('144')))")
+    assert r5d.ok and r5d.answer == "16", r5d
+
     # 6. Security: block dangerous imports & builtins
     r6 = execute_python("import os\nprint(1)")
     assert not r6.ok and "Disallowed import" in (r6.error or ""), r6

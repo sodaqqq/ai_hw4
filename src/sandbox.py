@@ -130,6 +130,28 @@ def _safe_import(name: str, globals_: Any = None, locals_: Any = None, fromlist:
     return __import__(name, globals_, locals_, fromlist, level)
 
 
+def _to_exact_int(x: Any) -> int:
+    if isinstance(x, int) and not isinstance(x, bool):
+        return x
+    if isinstance(x, (Decimal, Fraction, float)):
+        ix = int(x)
+        if x == ix:
+            return ix
+    raise TypeError(f"Expected an exact integer, got {x!r}")
+
+
+def _safe_isqrt(x: Any) -> int:
+    return math.isqrt(_to_exact_int(x))
+
+
+def _safe_gcd(*args: Any) -> int:
+    return math.gcd(*(_to_exact_int(a) for a in args))
+
+
+def _safe_lcm(*args: Any) -> int:
+    return math.lcm(*(_to_exact_int(a) for a in args))
+
+
 def _build_safe_globals() -> dict[str, Any]:
     safe_builtins = {
         "abs": abs,
@@ -172,10 +194,10 @@ def _build_safe_globals() -> dict[str, Any]:
         "Fraction": Fraction,
         "Decimal": Decimal,
         "ROUND_HALF_UP": ROUND_HALF_UP,
-        "gcd": math.gcd,
-        "lcm": math.lcm,
+        "gcd": _safe_gcd,
+        "lcm": _safe_lcm,
         "sqrt": math.sqrt,
-        "isqrt": math.isqrt,
+        "isqrt": _safe_isqrt,
         "round_half_up": round_half_up,
     }
 
@@ -203,6 +225,23 @@ def execute_python(code: str, timeout_seconds: int = 2) -> ExecResult:
                         error="Exponent exceeds safe limit (1000)",
                         code=code,
                     )
+
+    # REPL-style capture: if the final statement is a bare expression (not print),
+    # capture its evaluated value in `_last_expr_value` so scripts like `Decimal('5.7') + Decimal('9.5')` work.
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        last_expr = tree.body[-1].value
+        is_print_call = (
+            isinstance(last_expr, ast.Call)
+            and isinstance(last_expr.func, ast.Name)
+            and last_expr.func.id == "print"
+        )
+        if not is_print_call:
+            assign = ast.Assign(
+                targets=[ast.Name(id="_last_expr_value", ctx=ast.Store())],
+                value=last_expr,
+            )
+            tree.body[-1] = ast.copy_location(assign, tree.body[-1])
+            ast.fix_missing_locations(tree)
 
     env = _build_safe_globals()
     stdout_buf = io.StringIO()
@@ -247,8 +286,8 @@ def execute_python(code: str, timeout_seconds: int = 2) -> ExecResult:
             if ans is not None:
                 return ExecResult(ok=True, answer=ans, raw_output=raw_stdout, error=None, code=code)
 
-    # Priority 2: Explicit `answer` or `result` or `ans` variable in namespace
-    for var_name in ("answer", "result", "ans", "res"):
+    # Priority 2: Captured final bare expression or explicit answer variable
+    for var_name in ("_last_expr_value", "answer", "result", "ans", "res"):
         if var_name in env:
             ans = normalize_answer(env[var_name])
             if ans is not None:
